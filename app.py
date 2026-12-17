@@ -1,26 +1,23 @@
 import streamlit as st
 
-
 from src.config import GOALS, CURRENCIES
 from src.financial_calculator import calculate_financials
 from src.chains import get_llm, stream_recommendations
 from src.cache_manager import configure_llm_cache
 from src.utils import parse_llm_json
+
+
 def display_disclaimer():
- st.warning("**EDUCATIONAL USE ONLY:** FinWise AI is an educational prototype. It does not provide guaranteed investment advice, execute financial transactions, or claim that any financial outcome is guaranteed. This is for informational purposes only. Please consult a qualified financial professional.")
+    st.warning("**EDUCATIONAL USE ONLY:** FinWise AI is an educational prototype. It does not provide guaranteed investment advice, execute financial transactions, or claim that any financial outcome is guaranteed. This is for informational purposes only. Please consult a qualified financial professional.")
 
-
-# (and any other imports you had before)
-
-# ... then your api_key_entered check starts here ...
 
 # 1. Check if the user has already entered their API key in this session
 if 'api_key_entered' not in st.session_state:
     st.session_state.api_key_entered = False
 
 if not st.session_state.api_key_entered:
-    # --- BEAUTIFUL AUTHENTICATION SCREEN FOR FINWISE ---
-    
+    # --- API KEY SCREEN ---
+
     # Center-aligned headers for FinWise
     st.markdown(
         """
@@ -50,9 +47,8 @@ if not st.session_state.api_key_entered:
         
         # The continue button
         if st.button("Continue ➔", type="primary", use_container_width=True):
-            if user_key.startswith("sk-"): 
-                # Save it as 'user_api_key' to match your FinWise code
-                st.session_state.user_api_key = user_key 
+            if user_key.startswith("sk-"):
+                st.session_state.user_api_key = user_key
                 st.session_state.api_key_entered = True
                 st.rerun() 
             else:
@@ -68,17 +64,16 @@ if not st.session_state.api_key_entered:
 
 with st.sidebar:
     st.title("📈 FinWise AI")
-    # ... your markdown and disclaimers ...
-    
+    st.success("API key provided for this session.")
     st.divider()
-    
-    # REPLACED LINE: Pull the key directly from the landing page
+
     user_api_key = st.session_state.user_api_key
-    
-    cache_option = st.radio("Cache Strategy", ["Memory (Fastest)", "SQLite (Persistent)"])
-if not user_api_key:
-    st.info("👈 Please enter your OpenAI API Key in the sidebar to access the dashboard.")
-    st.stop()
+
+    cache_option = st.radio(
+        "Cache Strategy",
+        ["Memory (Fastest)", "SQLite (Persistent)"],
+        help="Repeated identical requests are answered from the cache instead of calling the API. SQLite saves them to a local .langchain.db file, so only use it on your own computer.",
+    )
 
 # 3. Main Dashboard UI
 st.title("Financial Analysis Dashboard")
@@ -117,10 +112,9 @@ with st.form("financial_form"):
 
 # 4. Processing and Output
 if submitted:
-    # 1. Validation to stop execution if the key is missing
-    if not user_api_key:
-        st.error("Please enter your OpenAI API Key in the sidebar before analyzing finances.")
-        st.stop()
+    # Apply the cache strategy chosen in the sidebar
+    configure_llm_cache("sqlite" if cache_option.startswith("SQLite") else "memory")
+    currency_code = currency.split()[0]
 
     expenses_dict = {
         "Housing/Rent": ex_housing, "Food": ex_food, "Transportation": ex_transport,
@@ -136,13 +130,14 @@ if submitted:
     st.subheader("1. Financial Overview (Calculated)")
     
     # Display calculated metrics
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Total Income", f"{monthly_income:,.2f}")
-    m2.metric("Total Expenses", f"{calcs['total_expenses']:,.2f}")
-    m3.metric("Remaining Income", f"{calcs['remaining_income']:,.2f}")
+    m1, m2, m3, m4, m5 = st.columns(5)
+    m1.metric("Total Income", f"{monthly_income:,.2f} {currency_code}")
+    m2.metric("Total Expenses", f"{calcs['total_expenses']:,.2f} {currency_code}")
+    m3.metric("Remaining Income", f"{calcs['remaining_income']:,.2f} {currency_code}")
     m4.metric("Savings Ratio", f"{calcs['savings_ratio']}%")
-    
-    # THIS WAS MISSING: Prepare LLM Inputs
+    m5.metric("Calculated Score", f"{calcs['preliminary_score']} / 100")
+
+    # Prepare the LLM inputs
     expense_breakdown_str = "\n".join([f"{k}: {v}" for k, v in expenses_dict.items()])
     llm_inputs = {
         "monthly_income": monthly_income,
@@ -158,10 +153,9 @@ if submitted:
     st.divider()
     st.subheader("2. AI Analysis Generation")
     
-    # Pass the user's key into your function
     llm = get_llm(user_api_key)
-    
-    # Stream the raw generation 
+
+    # Stream the raw generation
     with st.expander("View Raw AI Streaming Data", expanded=True):
         st.write("Streaming AI insights...")
         raw_response = st.write_stream(stream_recommendations(llm, llm_inputs))
@@ -172,10 +166,16 @@ if submitted:
     # Render the structured dashboard
     st.subheader("3. FinWise AI Insights")
     
+    # Keep the AI score inside 0-100 even if the model returns something odd
+    try:
+        ai_score = max(0, min(100, int(parsed_data.get('financial_health_score', 0))))
+    except (TypeError, ValueError):
+        ai_score = 0
+
     colA, colB = st.columns(2)
     with colA:
-        st.metric("AI Financial Health Score", f"{parsed_data.get('financial_health_score', 0)} / 100")
-        st.progress(parsed_data.get('financial_health_score', 0) / 100)
+        st.metric("AI Financial Health Score", f"{ai_score} / 100")
+        st.progress(ai_score / 100)
     with colB:
         st.info(f"**Risk Level:** {parsed_data.get('risk_level', 'N/A')}")
         

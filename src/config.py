@@ -1,8 +1,5 @@
-import os
-from dotenv import load_dotenv
-
-# Load environment variables securely
-load_dotenv()
+# App options. The OpenAI API key is NOT read from here: each user enters
+# their own key in the app, and it is kept only in the Streamlit session.
 
 # Dropdown options for Streamlit UI
 GOALS = [
